@@ -1078,9 +1078,12 @@ export class WebRTCVertoManager extends VertoManager implements WebRTCVerto {
     propose: RTCPeerConnectionPropose,
     options: MediaOptions
   ): Promise<string | undefined> {
+    const isScreenShare = propose === 'screenshare';
     let rtcPeerConnController: RTCPeerConnectionController | null = null;
     try {
-      this._screenShareStatus$.next('starting');
+      if (isScreenShare) {
+        this._screenShareStatus$.next('starting');
+      }
       rtcPeerConnController = new RTCPeerConnectionController(
         {
           ...options,
@@ -1092,7 +1095,7 @@ export class WebRTCVertoManager extends VertoManager implements WebRTCVerto {
         this.deviceController
       );
       this.setupLocalDescriptionHandler(rtcPeerConnController);
-      if (propose === 'screenshare') {
+      if (isScreenShare) {
         this._screenShareId = rtcPeerConnController.id;
       }
       this._rtcPeerConnectionsMap.set(rtcPeerConnController.id, rtcPeerConnController);
@@ -1108,8 +1111,10 @@ export class WebRTCVertoManager extends VertoManager implements WebRTCVerto {
           takeUntil(this.destroyed$)
         )
       );
-      this._screenShareStatus$.next('started');
-      logger.info('[WebRTCManager] Screen share started successfully.');
+      if (isScreenShare) {
+        this._screenShareStatus$.next('started');
+      }
+      logger.info('[WebRTCManager] Additional peer connection established:', propose);
       return rtcPeerConnController.id;
     } catch (error) {
       logger.warn('[WebRTCManager] Error initializing additional peer connection:', error);
@@ -1117,7 +1122,9 @@ export class WebRTCVertoManager extends VertoManager implements WebRTCVerto {
       if (rtcPeerConnController) {
         rtcPeerConnController.destroy();
       }
-      this._screenShareStatus$.next('none');
+      if (isScreenShare) {
+        this._screenShareStatus$.next('none');
+      }
     }
   }
 
