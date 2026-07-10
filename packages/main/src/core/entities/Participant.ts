@@ -674,12 +674,20 @@ export class SelfParticipant extends Participant implements CallSelfParticipant 
     });
   }
 
-  /** Starts sharing the local screen. */
+  /**
+   * Starts sharing the local screen.
+   *
+   * @throws If the screen share could not be started. A user dismissing the
+   * browser's screen-picker rejects with a `NotAllowedError` `DOMException`;
+   * callers can check `error.name` to distinguish a deliberate cancellation
+   * from a genuine failure. The call itself is unaffected either way.
+   */
   public async startScreenShare(): Promise<void> {
     try {
       await this.vertoManager.addScreenMedia();
     } catch (error) {
       logger.error('[Participant.startScreenShare] Screen share error:', error);
+      throw error;
     }
   }
 

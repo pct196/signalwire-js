@@ -15,7 +15,13 @@ import { Destroyable } from '../behaviors/Destroyable';
 import { PreferencesContainer } from '../containers/PreferencesContainer';
 import { RTCPeerConnectionController } from '../controllers/RTCPeerConnectionController';
 import { INVITE_VERSION } from '../core/constants';
-import { DependencyError, InvalidParams, JSONRPCError, VertoPongError } from '../core/errors';
+import {
+  DependencyError,
+  InvalidParams,
+  JSONRPCError,
+  MediaTrackError,
+  VertoPongError
+} from '../core/errors';
 import {
   VertoAnswer,
   VertoBye,
@@ -1080,6 +1086,7 @@ export class WebRTCVertoManager extends VertoManager implements WebRTCVerto {
   ): Promise<string | undefined> {
     const isScreenShare = propose === 'screenshare';
     let rtcPeerConnController: RTCPeerConnectionController | null = null;
+    let firstPeerConnectionError: Error | undefined;
     try {
       if (isScreenShare) {
         this._screenShareStatus$.next('starting');
@@ -1101,7 +1108,18 @@ export class WebRTCVertoManager extends VertoManager implements WebRTCVerto {
       this._rtcPeerConnectionsMap.set(rtcPeerConnController.id, rtcPeerConnController);
       this._rtcPeerConnections$.next(Array.from(this._rtcPeerConnectionsMap.values()));
       this.subscribeTo(rtcPeerConnController.errors$, (error) => {
-        this.onError?.(error);
+        // Kept so the catch block below can rethrow the real cause.
+        firstPeerConnectionError ??= error;
+        // An additional peer connection is auxiliary — wrap the error in
+        // MediaTrackError so CallFactory.isFatalError() treats it as non-fatal
+        // and the main call survives.
+        this.onError?.(
+          new MediaTrackError(
+            isScreenShare ? 'addScreenMedia' : 'addInputDevice',
+            isScreenShare || options.video ? 'video' : 'audio',
+            error
+          )
+        );
       });
       await firstValueFrom(
         rtcPeerConnController.connectionState$.pipe(
@@ -1118,13 +1136,19 @@ export class WebRTCVertoManager extends VertoManager implements WebRTCVerto {
       return rtcPeerConnController.id;
     } catch (error) {
       logger.warn('[WebRTCManager] Error initializing additional peer connection:', error);
-      this.onError?.(error instanceof Error ? error : new Error(String(error), { cause: error }));
       if (rtcPeerConnController) {
         rtcPeerConnController.destroy();
       }
       if (isScreenShare) {
         this._screenShareStatus$.next('none');
       }
+      // A failed peer connection destroys itself and completes connectionState$,
+      // so firstValueFrom() rejects with an RxJS EmptyError — rethrow the real
+      // cause captured from errors$ instead. Already reported via onError above.
+      throw (
+        firstPeerConnectionError ??
+        (error instanceof Error ? error : new Error(String(error), { cause: error }))
+      );
     }
   }
 

@@ -253,3 +253,57 @@ describe('SelfParticipant - Studio Audio Mode', () => {
     expect(emissions).toEqual([false, true, false]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// SelfParticipant - startScreenShare()
+//
+// Regression: startScreenShare() used to swallow every error, so a user
+// dismissing the browser's screen-picker resolved as though the share had
+// started — while the SDK tore the whole call down underneath it. Callers must
+// be able to tell a cancelled attempt from a successful one.
+// ---------------------------------------------------------------------------
+
+describe('SelfParticipant - startScreenShare()', () => {
+  let executeMethod: ReturnType<typeof vi.fn>;
+  let vertoManager: VertoManager;
+  let selfParticipant: SelfParticipant;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    executeMethod = createMockExecuteMethod();
+    vertoManager = createMockVertoManager();
+    selfParticipant = createSelfParticipant(
+      'self-member',
+      executeMethod as ExecuteMethod,
+      vertoManager
+    );
+  });
+
+  afterEach(() => {
+    selfParticipant.destroy();
+  });
+
+  it('resolves when the screen share starts', async () => {
+    await expect(selfParticipant.startScreenShare()).resolves.toBeUndefined();
+    expect(vertoManager.addScreenMedia).toHaveBeenCalledOnce();
+  });
+
+  it('rejects when the user dismisses the screen-picker', async () => {
+    const cancelled = new Error('Permission denied');
+    cancelled.name = 'NotAllowedError';
+    vi.mocked(vertoManager.addScreenMedia).mockRejectedValueOnce(cancelled);
+
+    await expect(selfParticipant.startScreenShare()).rejects.toBe(cancelled);
+  });
+
+  it('propagates the error name so callers can detect a cancellation', async () => {
+    const cancelled = new Error('Permission denied');
+    cancelled.name = 'NotAllowedError';
+    vi.mocked(vertoManager.addScreenMedia).mockRejectedValueOnce(cancelled);
+
+    await expect(selfParticipant.startScreenShare()).rejects.toHaveProperty(
+      'name',
+      'NotAllowedError'
+    );
+  });
+});
